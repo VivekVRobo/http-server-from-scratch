@@ -81,6 +81,30 @@ struct RunningEpoll {
     std::exception_ptr failure;
 };
 
+void preserves_stop_request_after_startup_publishes_running() {
+    vhttp::server::EpollRuntime runtime(
+        [](const vhttp::http::HttpRequest&) {
+            return vhttp::http::HttpResponse::text(200, "OK", "unused\n");
+        });
+
+    std::thread thread([&] {
+        runtime.run("127.0.0.1", 0);
+    });
+
+    expect(wait_until([&] { return runtime.running(); }),
+           "epoll runtime should publish running state before accepting stop requests");
+
+    runtime.request_stop();
+
+    expect(wait_until([&] { return !runtime.running(); }),
+           "stop request issued after startup publication should not be cleared");
+
+    if (thread.joinable()) {
+        thread.join();
+    }
+    expect(!runtime.running(), "runtime should stop after a post-startup stop request");
+}
+
 void serves_pipelined_requests_in_order() {
     vhttp::server::ConnectionConfig connection_config;
     connection_config.idle_timeout = 2000ms;
@@ -305,6 +329,7 @@ void validates_epoll_configuration() {
 int main() {
     vhttp::net::SocketRuntime socket_runtime;
     validates_epoll_configuration();
+    preserves_stop_request_after_startup_publishes_running();
     serves_pipelined_requests_in_order();
     rejects_connections_above_admission_bound();
     retires_idle_connections_without_busy_waiting();
