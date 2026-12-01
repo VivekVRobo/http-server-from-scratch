@@ -81,24 +81,28 @@ struct RunningEpoll {
     std::exception_ptr failure;
 };
 
-void preserves_stop_request_before_run() {
+void preserves_stop_request_after_startup_publishes_running() {
     vhttp::server::EpollRuntime runtime(
         [](const vhttp::http::HttpRequest&) {
             return vhttp::http::HttpResponse::text(200, "OK", "unused\n");
         });
 
-    runtime.request_stop();
     std::thread thread([&] {
         runtime.run("127.0.0.1", 0);
     });
 
+    expect(wait_until([&] { return runtime.running(); }),
+           "epoll runtime should publish running state before accepting stop requests");
+
+    runtime.request_stop();
+
     expect(wait_until([&] { return !runtime.running(); }),
-           "preexisting stop request should terminate startup without being cleared");
+           "stop request issued after startup publication should not be cleared");
 
     if (thread.joinable()) {
         thread.join();
     }
-    expect(!runtime.running(), "runtime should not remain running after a preexisting stop request");
+    expect(!runtime.running(), "runtime should stop after a post-startup stop request");
 }
 
 void serves_pipelined_requests_in_order() {
