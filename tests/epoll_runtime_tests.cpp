@@ -325,6 +325,7 @@ void validates_epoll_configuration() {
 int main() {
     vhttp::net::SocketRuntime socket_runtime;
     validates_epoll_configuration();
+    preserves_stop_request_before_run();
     serves_pipelined_requests_in_order();
     rejects_connections_above_admission_bound();
     retires_idle_connections_without_busy_waiting();
