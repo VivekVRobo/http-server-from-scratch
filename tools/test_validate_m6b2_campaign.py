@@ -18,12 +18,24 @@ def write_scenario(root: Path, name: str, mode: str, revision: str = SHA) -> Non
     scenario = root / name
     raw_runs = []
     for run_index in range(1, 6):
-        raw_runs.extend(
-            [
-                {"runtime": "threadpool", "run_index": run_index},
-                {"runtime": "epoll", "run_index": run_index},
-            ]
-        )
+        for runtime in ("threadpool", "epoll"):
+            prefix = f"{runtime}-run-{run_index:02d}"
+            files = {
+                "client_json": f"{prefix}-client.json",
+                "server_json": f"{prefix}-server.json",
+                "client_log": f"{prefix}-client.log",
+                "server_log": f"{prefix}-server.log",
+            }
+            for filename in files.values():
+                (scenario / filename).parent.mkdir(parents=True, exist_ok=True)
+                (scenario / filename).write_text("{}\n", encoding="utf-8")
+            raw_runs.append(
+                {
+                    "runtime": runtime,
+                    "run_index": run_index,
+                    **files,
+                }
+            )
     write_json(
         scenario / "summary.json",
         {
