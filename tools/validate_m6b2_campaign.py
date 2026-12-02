@@ -37,6 +37,7 @@ def validate(root: Path) -> dict[str, Any]:
     errors: list[str] = []
     scenario_reports: list[dict[str, Any]] = []
     modes_seen: set[str] = set()
+    root_resolved = root.resolve()
 
     for scenario_name in scenarios:
         scenario_dir = root / str(scenario_name)
@@ -60,6 +61,31 @@ def validate(root: Path) -> dict[str, Any]:
             errors.append(
                 f"{scenario_name}: expected {expected_runs * 2} raw runs, got {len(raw_runs)}"
             )
+        else:
+            for run_index, raw_run in enumerate(raw_runs, start=1):
+                if not isinstance(raw_run, dict):
+                    errors.append(f"{scenario_name}: raw_runs[{run_index}] must be an object")
+                    continue
+                for field in ("client_json", "server_json", "client_log", "server_log"):
+                    relative_path = raw_run.get(field)
+                    if not isinstance(relative_path, str) or not relative_path:
+                        errors.append(
+                            f"{scenario_name}: raw_runs[{run_index}] missing {field}"
+                        )
+                        continue
+                    evidence_path = scenario_dir / relative_path
+                    try:
+                        evidence_path.resolve().relative_to(root_resolved)
+                    except ValueError:
+                        errors.append(
+                            f"{scenario_name}: raw_runs[{run_index}] {field} escapes campaign directory"
+                        )
+                        continue
+                    if not evidence_path.is_file():
+                        errors.append(
+                            f"{scenario_name}: raw_runs[{run_index}] missing {field}: {relative_path}"
+                        )
+
         if not isinstance(runtime_summaries, dict):
             errors.append(f"{scenario_name}: missing runtime_summaries")
             continue
