@@ -75,6 +75,34 @@ class CampaignValidatorTests(unittest.TestCase):
             self.assertFalse(report["complete"])
             self.assertTrue(any("do not match campaign" in error for error in report["errors"]))
 
+    def test_duplicate_raw_run_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_campaign(root)
+            summary = root / "keepalive-c8" / "summary.json"
+            data = json.loads(summary.read_text(encoding="utf-8"))
+            data["raw_runs"][-1] = {"runtime": "threadpool", "run_index": 1}
+            write_json(summary, data)
+            report = validate(root)
+            self.assertFalse(report["complete"])
+            self.assertTrue(
+                any("duplicate raw run runtime=threadpool run_index=1" in error for error in report["errors"])
+            )
+
+    def test_invalid_runtime_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_campaign(root)
+            summary = root / "connect-c64" / "summary.json"
+            data = json.loads(summary.read_text(encoding="utf-8"))
+            data["raw_runs"][0]["runtime"] = "unknown"
+            write_json(summary, data)
+            report = validate(root)
+            self.assertFalse(report["complete"])
+            self.assertTrue(
+                any("invalid runtime 'unknown'" in error for error in report["errors"])
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

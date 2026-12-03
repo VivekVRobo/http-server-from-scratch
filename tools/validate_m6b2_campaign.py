@@ -60,6 +60,46 @@ def validate(root: Path) -> dict[str, Any]:
             errors.append(
                 f"{scenario_name}: expected {expected_runs * 2} raw runs, got {len(raw_runs)}"
             )
+
+        expected_runtime_counts = {"threadpool": 0, "epoll": 0}
+        seen_run_keys: set[tuple[str, int]] = set()
+        for index, raw_run in enumerate(raw_runs, start=1):
+            if not isinstance(raw_run, dict):
+                errors.append(f"{scenario_name}: raw run {index} must be an object")
+                continue
+            runtime = raw_run.get("runtime")
+            run_index = raw_run.get("run_index")
+            if runtime not in expected_runtime_counts:
+                errors.append(
+                    f"{scenario_name}: raw run {index} has invalid runtime {runtime!r}"
+                )
+                continue
+            if isinstance(run_index, bool) or not isinstance(run_index, int):
+                errors.append(
+                    f"{scenario_name}: raw run {index} must have an integer run_index"
+                )
+                continue
+            if not 1 <= run_index <= expected_runs:
+                errors.append(
+                    f"{scenario_name}: raw run {index} run_index={run_index} "
+                    f"outside 1..{expected_runs}"
+                )
+                continue
+            key = (runtime, run_index)
+            if key in seen_run_keys:
+                errors.append(
+                    f"{scenario_name}: duplicate raw run runtime={runtime} run_index={run_index}"
+                )
+                continue
+            seen_run_keys.add(key)
+            expected_runtime_counts[runtime] += 1
+
+        for runtime, count in expected_runtime_counts.items():
+            if count != expected_runs:
+                errors.append(
+                    f"{scenario_name}: expected {expected_runs} raw {runtime} runs, got {count}"
+                )
+
         if not isinstance(runtime_summaries, dict):
             errors.append(f"{scenario_name}: missing runtime_summaries")
             continue
