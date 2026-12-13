@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <locale>
 #include <string>
 #include <string_view>
 
@@ -93,6 +94,33 @@ void chunked_head_suppresses_chunks_but_keeps_transfer_encoding_header() {
     expect(wire.ends_with("\r\n\r\n"), "HEAD must not send chunk frames or payload");
 }
 
+class GroupedNumbers : public std::numpunct<char> {
+protected:
+    char do_thousands_sep() const override { return ','; }
+    std::string do_grouping() const override { return "\3"; }
+};
+
+void response_framing_is_independent_of_global_locale() {
+    const auto previous = std::locale::global(
+        std::locale(std::locale::classic(), new GroupedNumbers));
+
+    auto response = vhttp::http::HttpResponse::text(200, "OK", std::string(4096, 'x'));
+    const auto fixed = response.serialize(true);
+    response.set_suppressed_body_length(1234);
+    const auto head = response.serialize(true, true);
+    response.set_chunked();
+    const auto chunked = response.serialize(true);
+
+    std::locale::global(previous);
+
+    expect(fixed.find("Content-Length: 4096\r\n") != std::string::npos,
+           "content length must use ungrouped decimal digits");
+    expect(head.find("Content-Length: 1234\r\n") != std::string::npos,
+           "HEAD representation length must use ungrouped decimal digits");
+    expect(chunked.find("\r\n\r\n1000\r\n") != std::string::npos,
+           "chunk length must use ungrouped hexadecimal digits");
+}
+
 void body_forbidden_statuses_do_not_emit_payload_framing_or_body() {
     auto response = vhttp::http::HttpResponse::text(304, "Not Modified", "must-not-leak");
     response.set_header("ETag", "W/\"abc\"");
@@ -117,6 +145,7 @@ int main() {
     chunked_response_uses_transfer_coding_without_content_length();
     content_length_is_computed_from_actual_body();
     chunked_head_suppresses_chunks_but_keeps_transfer_encoding_header();
+    response_framing_is_independent_of_global_locale();
     body_forbidden_statuses_do_not_emit_payload_framing_or_body();
     std::cout << "response tests passed\n";
 }
