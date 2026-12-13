@@ -1,6 +1,7 @@
 #include "vhttp/http/response.hpp"
 
 #include <cctype>
+#include <locale>
 #include <sstream>
 #include <utility>
 
@@ -27,6 +28,7 @@ std::string chunked_body(std::string_view body) {
     }
 
     std::ostringstream out;
+    out.imbue(std::locale::classic());
     out << std::hex << body.size() << "\r\n";
     out << body << "\r\n0\r\n\r\n";
     return out.str();
@@ -66,6 +68,7 @@ HttpResponse& HttpResponse::set_suppressed_body_length(std::size_t length) noexc
 
 std::string HttpResponse::serialize(bool keep_alive, bool suppress_body) const {
     std::ostringstream out;
+    out.imbue(std::locale::classic());
     out << "HTTP/1.1 " << status << ' ' << reason << "\r\n";
 
     const bool body_forbidden = status_forbids_message_body(status);
