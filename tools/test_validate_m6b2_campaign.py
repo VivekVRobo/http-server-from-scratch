@@ -95,6 +95,7 @@ class CampaignValidatorTests(unittest.TestCase):
             summary = root / "keepalive-c8" / "summary.json"
             data = json.loads(summary.read_text(encoding="utf-8"))
             duplicate = dict(data["raw_runs"][-1])
+            duplicate["runtime"] = "threadpool"
             duplicate["run_index"] = 1
             data["raw_runs"][-1] = duplicate
             write_json(summary, data)
