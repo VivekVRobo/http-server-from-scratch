@@ -18,12 +18,24 @@ def write_scenario(root: Path, name: str, mode: str, revision: str = SHA) -> Non
     scenario = root / name
     raw_runs = []
     for run_index in range(1, 6):
-        raw_runs.extend(
-            [
-                {"runtime": "threadpool", "run_index": run_index},
-                {"runtime": "epoll", "run_index": run_index},
-            ]
-        )
+        for runtime in ("threadpool", "epoll"):
+            prefix = f"{runtime}-run-{run_index:02d}"
+            files = {
+                "client_json": f"{prefix}-client.json",
+                "server_json": f"{prefix}-server.json",
+                "client_log": f"{prefix}-client.log",
+                "server_log": f"{prefix}-server.log",
+            }
+            for filename in files.values():
+                (scenario / filename).parent.mkdir(parents=True, exist_ok=True)
+                (scenario / filename).write_text("{}\n", encoding="utf-8")
+            raw_runs.append(
+                {
+                    "runtime": runtime,
+                    "run_index": run_index,
+                    **files,
+                }
+            )
     write_json(
         scenario / "summary.json",
         {
@@ -74,6 +86,70 @@ class CampaignValidatorTests(unittest.TestCase):
             report = validate(root)
             self.assertFalse(report["complete"])
             self.assertTrue(any("do not match campaign" in error for error in report["errors"]))
+
+
+    def test_duplicate_raw_run_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_campaign(root)
+            summary = root / "keepalive-c8" / "summary.json"
+            data = json.loads(summary.read_text(encoding="utf-8"))
+            duplicate = dict(data["raw_runs"][-1])
+            duplicate["runtime"] = "threadpool"
+            duplicate["run_index"] = 1
+            data["raw_runs"][-1] = duplicate
+            write_json(summary, data)
+            report = validate(root)
+            self.assertFalse(report["complete"])
+            self.assertTrue(any("duplicate raw run runtime=threadpool run_index=1" in error for error in report["errors"]))
+
+    def test_invalid_runtime_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_campaign(root)
+            summary = root / "connect-c64" / "summary.json"
+            data = json.loads(summary.read_text(encoding="utf-8"))
+            data["raw_runs"][0]["runtime"] = "unknown"
+            write_json(summary, data)
+            report = validate(root)
+            self.assertFalse(report["complete"])
+            self.assertTrue(any("invalid runtime 'unknown'" in error for error in report["errors"]))
+
+    def test_unhashable_runtime_is_rejected_without_crashing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_campaign(root)
+            summary = root / "connect-c64" / "summary.json"
+            data = json.loads(summary.read_text(encoding="utf-8"))
+            data["raw_runs"][0]["runtime"] = []
+            write_json(summary, data)
+            report = validate(root)
+            self.assertFalse(report["complete"])
+            self.assertTrue(any("invalid runtime []" in error for error in report["errors"]))
+
+    def test_evidence_path_escape_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_campaign(root)
+            summary = root / "keepalive-c8" / "summary.json"
+            data = json.loads(summary.read_text(encoding="utf-8"))
+            data["raw_runs"][0]["client_json"] = "../../outside.json"
+            write_json(summary, data)
+            report = validate(root)
+            self.assertFalse(report["complete"])
+            self.assertTrue(any("escapes campaign directory" in error for error in report["errors"]))
+
+    def test_missing_evidence_file_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_campaign(root)
+            summary = root / "connect-c64" / "summary.json"
+            data = json.loads(summary.read_text(encoding="utf-8"))
+            data["raw_runs"][0]["server_log"] = "missing-server.log"
+            write_json(summary, data)
+            report = validate(root)
+            self.assertFalse(report["complete"])
+            self.assertTrue(any("missing server_log" in error for error in report["errors"]))
 
 
 if __name__ == "__main__":
